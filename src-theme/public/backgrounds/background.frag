@@ -1,97 +1,141 @@
 #version 330
 
-// Uniforms
 layout(std140) uniform ThemeBackgroundData {
     float time;
     vec2 mouse;
     vec2 resolution;
 };
 
-// Output color
 layout(location = 0) out vec4 fragColor;
 
-// Simple hash function
-float hash(float n) {
-    return fract(sin(n) * 43758.5453);
+vec3 rgbToHsv(vec3 c) {
+    vec4 k = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    vec4 p = mix(vec4(c.bg, k.wz), vec4(c.gb, k.xy), step(c.b, c.g));
+    vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+    float d = q.x - min(q.w, q.y);
+    float e = 1.0e-10;
+    return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
 }
 
-// 2D noise function
+vec3 hsvToRgb(vec3 c) {
+    vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+    return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
+float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
 float noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-    mix(hash(i.x + hash(i.y)), hash(i.x + 1.0 + hash(i.y)), u.x),
-    mix(hash(i.x + hash(i.y + 1.0)), hash(i.x + 1.0 + hash(i.y + 1.0)), u.x),
-    u.y
-    );
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Mountain range function
-float mountainRange(vec2 uv) {
-    float mountainHeight = 0.0;
-    float frequency = 2.0;
-    float amplitude = 0.5;
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 m = mat2(1.62, 1.18, -1.18, 1.62);
     for (int i = 0; i < 5; i++) {
-        mountainHeight += noise(uv * frequency) * amplitude;
-        frequency *= 2.0;
-        amplitude *= 0.5;
+        v += a * noise(p);
+        p = m * p + vec2(13.7, 7.3);
+        a *= 0.51;
     }
-    return mountainHeight;
+    return v;
 }
 
-// Aurora layer function
-vec3 auroraLayer(vec2 uv, float speed, float intensity, vec3 color) {
-    float t = time * speed;
-    vec2 scaleXY = vec2(2.0, 2.0);
-    vec2 movement = vec2(2.0, -2.0);
-    vec2 p = uv * scaleXY + t * movement;
-    float n = noise(p + noise(color.xy + p + t));
-
-    float aurora = n - uv.y * 0.6;
-
-    return aurora * intensity * color * 0.5;
-}
-
-// Main image function
-void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-    vec2 uv = fragCoord / resolution.xy;
-    uv.x *= resolution.x / resolution.y;
-
-    // Create multiple aurora layers with varying colors, speeds, and intensities
-    vec3 color = vec3(0.0);
-    color += auroraLayer(uv, 0.05, 0.3, vec3(0.0, 1.0, 0.3));
-    color += auroraLayer(uv, 0.1, 0.4, vec3(0.1, 0.5, 0.9));
-    color += auroraLayer(uv, 0.15, 0.3, vec3(0.4, 0.1, 0.8));
-    color += auroraLayer(uv, 0.07, 0.2, vec3(0.8, 0.1, 0.6));
-
-    vec3 skyColor1 = vec3(0.2, 0.0, 0.4);
-    vec3 skyColor2 = vec3(0.15, 0.2, 0.35);
-    // Add a gradient to simulate the night sky
-    color += skyColor2 * (1.0 - step(1.0, uv.y));
-    color += skyColor1 * (1.0 - smoothstep(0.0, 0.5, uv.y));
-
-    int numLayers = 5;
-    for (int i = 0; i < numLayers; i++) {
-        // Calculate the height of the mountain range
-        float height = float(numLayers - i) * 0.1 *
-            (1.0 - smoothstep(0.0, 1.0,
-                mountainRange(
-                    vec2(time * 0.03 * (float(i) + 1.0) + float(i) * 4.0, 0.0)
-                    + uv * vec2(1.0 + float(numLayers - i) * 0.05, 0.23)
-                )
-            ));
-
-        // Create the black silhouette of the mountain range
-        float mountain = step(0.0, height - uv.y);
-
-        // Combine the mountain range and sky
-        color = mix(color, skyColor2 * float(numLayers - i) / 4.0, mountain);
+float ridged(vec2 p) {
+    float v = 0.0;
+    float a = 0.58;
+    for (int i = 0; i < 4; i++) {
+        float n = noise(p);
+        n = 1.0 - abs(2.0 * n - 1.0);
+        v += n * n * a;
+        p = mat2(1.7, 1.1, -1.1, 1.7) * p + 19.1;
+        a *= 0.52;
     }
-
-    fragColor = vec4(color, 1.0);
+    return v;
 }
 
 void main() {
-    mainImage(fragColor, gl_FragCoord.xy);
+    vec2 uv = gl_FragCoord.xy / resolution.xy;
+    float aspect = resolution.x / resolution.y;
+    vec2 p = (uv - 0.5) * vec2(aspect, 1.0);
+    float t = time * 3.0;
+
+    vec2 drift = vec2(sin(t * 0.018) * 0.012, cos(t * 0.014) * 0.009);
+    p += drift;
+
+    vec3 col = vec3(0.0045, 0.008, 0.021);
+    float vignette = smoothstep(1.32, 0.18, length(p * vec2(0.73, 1.0)));
+    col *= 0.68 + 0.32 * vignette;
+
+    vec2 axis = normalize(vec2(0.88, 0.48));
+    vec2 normal = vec2(-axis.y, axis.x);
+    float along = dot(p, axis);
+    float across = dot(p, normal);
+    vec2 q = vec2(along, across);
+    float t1 = fbm(q * 2.05 + vec2(t * 0.009, -t * 0.006));
+    float t2 = fbm(q * 4.3 + vec2(-t * 0.006, t * 0.008) + t1 * 1.3);
+    vec2 warp = vec2(
+        (t1 - 0.48) * 0.46 + (t2 - 0.5) * 0.17,
+        (t2 - 0.48) * 0.31 + sin(along * 1.8 + t * 0.018) * 0.045
+    );
+    vec2 npos = q + warp;
+    float broad = exp(-pow((npos.y - 0.025 * sin(npos.x * 1.25)) * 2.15, 2.0));
+    float cloudA = fbm(npos * vec2(2.1, 5.4) + vec2(2.3, 8.1));
+    float cloudB = fbm(npos * vec2(4.5, 10.5) - vec2(8.0, 3.0));
+    float cloudC = ridged(npos * vec2(7.5, 15.0) + vec2(-3.0, 5.0));
+    float wisps = smoothstep(0.32, 0.76, cloudA * 0.66 + cloudB * 0.34);
+    float density = broad * (0.16 + 0.84 * wisps) *
+        smoothstep(0.24, 0.76, cloudA * 0.62 + cloudC * 0.30);
+    float filaments = broad * smoothstep(0.48, 0.83, cloudC * 0.82 + cloudB * 0.18) * 0.42;
+    float innerGlow = exp(-pow((npos.y + 0.015) * 4.1, 2.0)) * (0.3 + 0.7 * cloudA);
+
+    float hue = smoothstep(-0.95, 1.05, along + 0.16 * (cloudB - 0.5));
+    vec3 cyan = vec3(0.035, 0.34, 0.92);
+    vec3 blue = vec3(0.12, 0.22, 0.88);
+    vec3 violet = vec3(0.39, 0.12, 0.78);
+    vec3 magenta = vec3(0.72, 0.12, 0.58);
+    vec3 warm = vec3(1.0, 0.43, 0.24);
+    vec3 nebColor = mix(cyan, blue, smoothstep(0.0, 0.32, hue));
+    nebColor = mix(nebColor, violet, smoothstep(0.18, 0.62, hue));
+    nebColor = mix(nebColor, magenta, smoothstep(0.52, 0.88, hue));
+    nebColor = mix(nebColor, warm, smoothstep(0.82, 1.0, hue) * 0.72);
+    float pockets = smoothstep(0.22, 0.70, cloudA * 0.72 + cloudB * 0.28);
+    col += nebColor * density * (0.38 + 0.72 * pockets);
+    col += nebColor * innerGlow * broad * 0.15;
+    col += mix(
+        vec3(0.05, 0.30, 0.75),
+        vec3(0.45, 0.13, 0.70),
+        hue
+    ) * filaments * 0.45;
+
+    float dustNoise = fbm(npos * vec2(3.6, 9.0) + vec2(17.0, -4.0));
+    float dust = smoothstep(0.47, 0.79, dustNoise) * broad * smoothstep(0.15, 0.8, cloudB);
+    col *= 1.0 - dust * 0.46;
+
+    vec2 knot1 = vec2(-0.36, -0.08);
+    vec2 knot2 = vec2(0.26, 0.11);
+    float k1 = exp(-dot(p - knot1, p - knot1) / 0.040) * smoothstep(0.35, 0.78, cloudA);
+    float k2 = exp(-dot(p - knot2, p - knot2) / 0.026) * smoothstep(0.35, 0.76, cloudB);
+    col += vec3(0.03, 0.24, 0.75) * k1 * 0.19;
+    col += vec3(0.95, 0.22, 0.34) * k2 * 0.12;
+
+    float haze = fbm(p * vec2(2.5, 2.1) + vec2(5.0, 12.0));
+    col += vec3(0.012, 0.018, 0.055) * haze;
+    col = pow(max(col, 0.0), vec3(0.91));
+    col = min(col, vec3(1.35));
+    vec3 hsv = rgbToHsv(col);
+    hsv.x = fract(hsv.x - 20.0 / 360.0);
+    col = hsvToRgb(hsv);
+    col = pow(max(col, 0.0), vec3(exp2(-0.8)));
+    fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
