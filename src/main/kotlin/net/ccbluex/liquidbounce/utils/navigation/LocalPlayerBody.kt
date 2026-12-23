@@ -27,6 +27,7 @@ import net.ccbluex.agent.navigation.Teleporter
 import net.ccbluex.agent.navigation.Turning
 import net.ccbluex.agent.v26_3.toMinecraft
 import net.ccbluex.agent.world.Input
+import net.ccbluex.agent.world.Level as AgentLevel
 import net.ccbluex.liquidbounce.event.EventListener
 import net.ccbluex.liquidbounce.event.events.MovementInputEvent
 import net.ccbluex.liquidbounce.features.global.GlobalSettingsTeleport
@@ -52,6 +53,7 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket
 class LocalPlayerBody(
     private val owner: EventListener,
     private val rotations: RotationsValueGroup? = null,
+    private val restrictYToCurrentLayer: () -> Boolean = { false },
 ) : ClientBody(Turning.instant()) {
 
     private var pressed: Input? = null
@@ -62,6 +64,12 @@ class LocalPlayerBody(
 
     override val traits: BodyTraits
         get() = BodyTraits(jumpClimbsLadders = !isOlderThanOrEqual1_13_2, exactSimulation = true)
+
+    override val level: AgentLevel
+        get() {
+            val level = player.level()
+            return if (restrictYToCurrentLayer()) YLockedLevel(level) else level
+        }
 
     override val recastsElytra: Boolean
         get() = ModuleElytraRecast.running

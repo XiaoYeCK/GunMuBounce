@@ -61,10 +61,15 @@ class Navigator(
     allowPlace: Boolean = false,
     allowParkour: Boolean = true,
     showRoute: Boolean = true,
+    restrictYToCurrentLayer: () -> Boolean = { false },
 ) : EventListener {
 
     private val settings = Settings(values, allowBreak, allowPlace, allowParkour)
-    private val body = LocalPlayerBody(owner, rotations ?: values.tree(RotationsValueGroup(owner)))
+    private val body = LocalPlayerBody(
+        owner,
+        rotations ?: values.tree(RotationsValueGroup(owner)),
+        restrictYToCurrentLayer,
+    )
     private val view = RouteView()
     private val navigator = AgentNavigator(body, settings.options(), RouteEvents(view))
 

@@ -49,7 +49,10 @@ import kotlin.math.abs
 object ModuleAutoWalk : ClientModule("AutoWalk", ModuleCategories.PLAYER) {
 
     private val modes = choices("Mode", Forward, arrayOf(Forward, Direction, Goto, Follow)).apply(::tagBy)
-    private val navigator = Navigator(this, this)
+    private val fixedY by boolean("FixedY", false)
+    private var fixedYLevel: Double? = null
+    private var lastFixedY: Boolean? = null
+    private val navigator = Navigator(this, this, restrictYToCurrentLayer = { fixedY && fixedYLevel != null })
 
     fun goTo(position: Vec3) {
         val block = BlockPos.containing(position)
@@ -86,12 +89,24 @@ object ModuleAutoWalk : ClientModule("AutoWalk", ModuleCategories.PLAYER) {
 
         @Suppress("unused")
         private val moveInputHandler = handler<MovementInputEvent>(priority = CRITICAL_MODIFICATION) { event ->
+            if (ModuleAutoWalk.lastFixedY != ModuleAutoWalk.fixedY) {
+                navigator.reset()
+                ModuleAutoWalk.lastFixedY = ModuleAutoWalk.fixedY
+                ModuleAutoWalk.fixedYLevel = if (ModuleAutoWalk.fixedY) player.position().y else null
+            }
             val goal = goal() ?: return@handler navigator.halt()
-            navigator.navigate(event, goal, radius)
+            val navigationGoal = if (ModuleAutoWalk.fixedY) {
+                Vec3(goal.x, checkNotNull(ModuleAutoWalk.fixedYLevel), goal.z)
+            } else {
+                goal
+            }
+            navigator.navigate(event, navigationGoal, radius)
         }
 
         override fun disable() {
             navigator.reset()
+            ModuleAutoWalk.fixedYLevel = null
+            ModuleAutoWalk.lastFixedY = null
         }
     }
 
@@ -148,7 +163,12 @@ object ModuleAutoWalk : ClientModule("AutoWalk", ModuleCategories.PLAYER) {
             }
 
             // The navigator stops walking at the radius itself, so arriving there counts too
-            if (player.rootVehicle.position().distanceToSqr(goal) > radius * radius) {
+            val distance = if (ModuleAutoWalk.fixedY) {
+                player.rootVehicle.position().horizontalDistanceToSqr(goal)
+            } else {
+                player.rootVehicle.position().distanceToSqr(goal)
+            }
+            if (distance > radius * radius) {
                 return goal
             }
 
