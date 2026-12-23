@@ -25,13 +25,18 @@ import net.ccbluex.liquidbounce.config.types.group.Mode
 import net.ccbluex.liquidbounce.config.types.group.ModeValueGroup
 import net.ccbluex.liquidbounce.event.events.MovementInputEvent
 import net.ccbluex.liquidbounce.event.events.NotificationEvent
+import net.ccbluex.liquidbounce.event.events.PlayerMoveEvent
 import net.ccbluex.liquidbounce.event.handler
 import net.ccbluex.liquidbounce.features.module.ClientModule
 import net.ccbluex.liquidbounce.features.module.ModuleCategories
+import net.ccbluex.liquidbounce.features.module.modules.movement.elytrafly.ModuleElytraFly
+import net.ccbluex.liquidbounce.features.module.modules.movement.elytrafly.modes.ElytraFlyModeStatic
 import net.ccbluex.liquidbounce.utils.aiming.data.Rotation
 import net.ccbluex.liquidbounce.utils.block.toBlockPos
 import net.ccbluex.liquidbounce.utils.client.notification
 import net.ccbluex.liquidbounce.utils.kotlin.EventPriorityConvention.CRITICAL_MODIFICATION
+import net.ccbluex.liquidbounce.utils.kotlin.EventPriorityConvention.FINAL_DECISION
+import net.ccbluex.liquidbounce.utils.math.copy
 import net.ccbluex.liquidbounce.utils.math.fma
 import net.ccbluex.liquidbounce.utils.math.horizontalDistanceToSqr
 import net.ccbluex.liquidbounce.utils.navigation.Navigator
@@ -53,6 +58,29 @@ object ModuleAutoWalk : ClientModule("AutoWalk", ModuleCategories.PLAYER) {
     private var fixedYLevel: Double? = null
     private var lastFixedY: Boolean? = null
     private val navigator = Navigator(this, this, restrictYToCurrentLayer = { fixedY && fixedYLevel != null })
+
+    @Suppress("unused")
+    private val elytraSpeedHandler = handler<PlayerMoveEvent>(priority = FINAL_DECISION) { event ->
+        if (!player.isFallFlying ||
+            !ModuleElytraFly.running ||
+            ModuleElytraFly.modes.activeMode !== ElytraFlyModeStatic ||
+            !ModuleElytraFly.Speed.enabled
+        ) {
+            return@handler
+        }
+
+        val movement = event.movement
+        val currentHorizontalSpeed = movement.horizontalDistance()
+        if (currentHorizontalSpeed == 0.0) {
+            return@handler
+        }
+
+        val speedMultiplier = ModuleElytraFly.Speed.horizontal.toDouble() / currentHorizontalSpeed
+        event.movement = movement.copy(
+            x = movement.x * speedMultiplier,
+            z = movement.z * speedMultiplier
+        )
+    }
 
     fun goTo(position: Vec3) {
         val block = BlockPos.containing(position)
